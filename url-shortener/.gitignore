@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+.venv/
+venv/
+*.env
+alembic/versions/*
+!alembic/versions/__init__.py
+*.db
