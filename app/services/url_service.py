@@ -3,6 +3,7 @@ import string
 import secrets
 from typing import Optional
 from app.repositories.url_repository import URLRepository
+from app.utils.ttl import TTLManager
 
 
 class URLValidator:
@@ -141,14 +142,25 @@ class URLService:
         """
         Retrieve the original URL by short code.
         
+        Returns None if URL not found or has expired.
+        
         Args:
             short_code: The short code to look up
             
         Returns:
-            Optional[str]: Original URL if found, None otherwise
+            Optional[str]: Original URL if found and not expired, None otherwise
         """
         url_obj = self.repository.get_by_short_code(short_code)
-        return url_obj.original_url if url_obj else None
+        
+        # Return None if URL not found
+        if not url_obj:
+            return None
+        
+        # Check if URL has expired
+        if self.is_url_expired(url_obj):
+            return None
+        
+        return url_obj.original_url
     
     def get_all_urls(self) -> list[dict]:
         """
@@ -197,3 +209,43 @@ class URLService:
                 return code
         
         raise RuntimeError("Failed to generate unique short code after maximum attempts")
+    
+    def is_url_expired(self, url_obj) -> bool:
+        """
+        Check if a URL object has expired based on TTL.
+        
+        Args:
+            url_obj: URL object with created_at timestamp
+            
+        Returns:
+            bool: True if expired, False otherwise
+        """
+        return TTLManager.is_expired(url_obj.created_at)
+    
+    def get_url_with_expiration_info(self, short_code: str) -> Optional[dict]:
+        """
+        Get URL data with expiration information.
+        
+        Args:
+            short_code: The short code to look up
+            
+        Returns:
+            dict: URL data with expiration info, or None if not found
+        """
+        url_obj = self.repository.get_by_short_code(short_code)
+        
+        if not url_obj:
+            return None
+        
+        is_expired = self.is_url_expired(url_obj)
+        expiration_time = TTLManager.get_expiration_time(url_obj.created_at)
+        
+        return {
+            "id": url_obj.id,
+            "original_url": url_obj.original_url,
+            "short_code": url_obj.short_code,
+            "created_at": url_obj.created_at.isoformat(),
+            "expires_at": expiration_time.isoformat() if expiration_time else None,
+            "is_expired": is_expired,
+            "ttl_minutes": TTLManager.get_ttl_minutes()
+        }
