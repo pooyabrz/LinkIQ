@@ -94,7 +94,7 @@ async def create_short_url(
 @router.get(
     "/u/{short_code}",
     summary="Redirect to original URL",
-    description="Redirect to the original URL associated with the short code"
+    description="Redirect to the original URL associated with the short code. Returns 410 Gone if URL has expired."
 )
 async def redirect_to_original(
     short_code: str,
@@ -103,7 +103,8 @@ async def redirect_to_original(
     """
     Redirect to the original URL.
     
-    Searches database for short_code. If found, redirects with 302.
+    Searches database for short_code. If found and not expired, redirects with 302.
+    If expired, returns 410 Gone.
     If not found, returns JSON error with 404.
     
     Args:
@@ -112,11 +113,14 @@ async def redirect_to_original(
         
     Returns:
         RedirectResponse: Redirect to original URL (HTTP 302)
-        or APIResponse: Error response (HTTP 404)
+        or APIResponse: Error response (HTTP 404 or 410)
     """
     original_url = service.get_original_url(short_code)
     
-    if not original_url:
+    # Check if URL was not found
+    url_info = service.get_url_with_expiration_info(short_code)
+    
+    if url_info is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=APIResponse(
@@ -125,6 +129,17 @@ async def redirect_to_original(
             ).model_dump()
         )
     
+    # Check if URL has expired
+    if url_info["is_expired"]:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail=APIResponse(
+                status="failure",
+                message=f"Short URL '{short_code}' has expired and is no longer available"
+            ).model_dump()
+        )
+    
+    # If we got here, URL exists and is not expired
     return RedirectResponse(url=original_url, status_code=status.HTTP_302_FOUND)
 
 
@@ -163,6 +178,48 @@ async def get_all_urls(
                 message=f"Internal server error: {str(e)}"
             ).model_dump()
         )
+
+
+@router.get(
+    "/urls/{short_code}/info",
+    response_model=APIResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get URL info with expiration details",
+    description="Returns URL metadata including expiration status and TTL information"
+)
+async def get_url_info(
+    short_code: str,
+    service: URLService = Depends(get_url_service)
+) -> APIResponse:
+    """
+    Get URL information with expiration details.
+    
+    Returns URL data including created_at, expires_at, is_expired status,
+    and TTL configuration.
+    
+    Args:
+        short_code: The short code to look up
+        service: Injected URLService dependency
+        
+    Returns:
+        APIResponse: status=success with URL info (HTTP 200)
+        or status=failure (HTTP 404)
+    """
+    url_info = service.get_url_with_expiration_info(short_code)
+    
+    if url_info is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=APIResponse(
+                status="failure",
+                message=f"Short URL '{short_code}' not found"
+            ).model_dump()
+        )
+    
+    return APIResponse(
+        status="success",
+        data=url_info
+    )
 
 
 @router.delete(
