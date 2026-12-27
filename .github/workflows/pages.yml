@@ -27,8 +27,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/configure-pages@v5
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
         id: pages
+        with:
+          # Only use the optional setup credential on a manual run from main.
+          enablement: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.PAGES_SETUP_TOKEN != '' }}
+          token: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.PAGES_SETUP_TOKEN || github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

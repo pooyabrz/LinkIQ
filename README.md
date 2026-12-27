@@ -37,6 +37,12 @@ GitHub Pages can publish a **static link directory** with working short URLs and
 3. Push the changes to `main`. The [Publish LinkIQ Pages workflow](.github/workflows/pages.yml) builds the artifact and deploys it. You can also run it manually from the Actions tab.
 4. Once deployment succeeds, open [the directory](https://pooyabrz.github.io/url-shortener/) and try [the sample alias](https://pooyabrz.github.io/url-shortener/setup/). The workflow obtains the actual Pages URL from GitHub, including any project path or configured custom domain.
 
+### If Configure GitHub Pages reports “Not Found”
+
+Open [Settings → Pages](https://github.com/pooyabrz/url-shortener/settings/pages) as a repository admin or maintainer. Under **Build and deployment → Source**, select **GitHub Actions**. Then open [Publish LinkIQ Pages](https://github.com/pooyabrz/url-shortener/actions/workflows/pages.yml), select **Run workflow**, and choose `main`. No additional secret is needed for this setup. If Pages is unavailable, check the repository's visibility, plan and organization policy.
+
+For one-time automated setup instead, use a short-lived, fine-grained token restricted to this repository with [Pages and Administration write access](https://docs.github.com/en/rest/pages/pages#create-a-github-pages-site). Add it as an Actions secret named `PAGES_SETUP_TOKEN`, run the workflow manually on `main`, and remove the secret and revoke the token after setup. Push deployments use the default workflow token. See the [configure-pages enablement requirements](https://github.com/actions/configure-pages/blob/v5/action.yml).
+
 ### Manage links
 
 Choose **New link**, **Edit**, or **Remove** in the directory. These changes are drafts in the current tab. Download the updated `links.json`, review it, replace `pages/links.json` and push to main. Only repository contributors with permission to publish can change the live links. Alternatively, edit the JSON array directly.
