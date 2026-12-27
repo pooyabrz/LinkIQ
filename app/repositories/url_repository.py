@@ -1,149 +1,97 @@
-"""Repository for URL entity database operations."""
+from fastapi import HTTPException
+from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import IntegrityError
 
-from typing import Optional
-from datetime import datetime, timedelta, timezone
-from sqlalchemy.orm import Session
-from app.models.url import URL
-from app.core.config import settings
+from app.models.url import URL, Bucket, now
+from app.services.url_service import RESERVED, ShortCodeGenerator, new_link
 
 
 class URLRepository:
-    """
-    Repository for URL entity database operations.
-    Implements CRUD operations following the Repository pattern.
-    """
-    
-    def __init__(self, db: Session):
-        """
-        Initialize repository with database session.
-        
-        Args:
-            db: SQLAlchemy session
-        """
+    def __init__(self, db, owner):
         self.db = db
-    
-    def create(self, original_url: str, short_code: str) -> URL:
-        """
-        Create a new URL record in the database.
-        
-        Args:
-            original_url: The original long URL
-            short_code: Generated unique short code
-            
-        Returns:
-            URL: The created URL object
-        """
-        url = URL(original_url=original_url, short_code=short_code)
-        self.db.add(url)
-        self.db.commit()
-        self.db.refresh(url)
-        return url
-    
-    def get_by_short_code(self, short_code: str) -> Optional[URL]:
-        """
-        Retrieve a URL record by its short code.
-        
-        Args:
-            short_code: The short code to search for
-            
-        Returns:
-            URL: The URL object if found, None otherwise
-        """
-        return self.db.query(URL).filter(
-            URL.short_code == short_code
-        ).first()
-    
-    def get_all(self) -> list[URL]:
-        """
-        Retrieve all URL records from the database.
-        
-        Returns:
-            list[URL]: List of all URL objects
-        """
-        return self.db.query(URL).all()
-    
-    def delete_by_short_code(self, short_code: str) -> bool:
-        """
-        Delete a URL record by its short code.
-        
-        Args:
-            short_code: The short code of the record to delete
-            
-        Returns:
-            bool: True if record was deleted, False if not found
-        """
-        url = self.db.query(URL).filter(
-            URL.short_code == short_code
-        ).first()
-        
-        if url:
-            self.db.delete(url)
-            self.db.commit()
-            return True
-        return False
-    
-    def short_code_exists(self, short_code: str) -> bool:
-        """
-        Check if a short code already exists in the database.
-        
-        Args:
-            short_code: The short code to check
-            
-        Returns:
-            bool: True if exists, False otherwise
-        """
-        return self.db.query(URL).filter(
-            URL.short_code == short_code
-        ).first() is not None
-    
-    def delete_expired(self) -> int:
-        """
-        Delete all expired URLs based on TTL configuration.
-        
-        Expiration logic: created_at + APP_TTL_MINUTES < now()
-        
-        Returns:
-            int: Number of URLs deleted
-        """
-        # Calculate expiration threshold
-        ttl_minutes = settings.APP_TTL_MINUTES
-        ttl_delta = timedelta(minutes=ttl_minutes)
-        now = datetime.now(timezone.utc)
-        expiration_threshold = now - ttl_delta
-        
-        # Find all URLs created before expiration threshold
-        expired_urls = self.db.query(URL).filter(
-            URL.created_at < expiration_threshold
-        ).all()
-        
-        count = len(expired_urls)
-        
-        # Delete each expired URL
-        for url in expired_urls:
-            self.db.delete(url)
-        
-        # Commit changes
-        if count > 0:
-            self.db.commit()
-        
-        return count
-    
-    def get_expired(self) -> list[URL]:
-        """
-        Retrieve all expired URLs based on TTL configuration.
-        
-        Expiration logic: created_at + APP_TTL_MINUTES < now()
-        
-        Returns:
-            list[URL]: List of expired URL objects
-        """
-        # Calculate expiration threshold
-        ttl_minutes = settings.APP_TTL_MINUTES
-        ttl_delta = timedelta(minutes=ttl_minutes)
-        now = datetime.now(timezone.utc)
-        expiration_threshold = now - ttl_delta
-        
-        # Find all URLs created before expiration threshold
-        return self.db.query(URL).filter(
-            URL.created_at < expiration_threshold
-        ).all()
+        self.owner = owner
+
+    def owned(self, **filters):
+        link = (
+            self.db.query(URL)
+            .filter_by(owner=self.owner, **filters)
+            .filter(URL.state != "deleted")
+            .first()
+        )
+        if not link:
+            raise HTTPException(404, "Link not found")
+        return link
+
+    def create(self, data):
+        link = new_link(self.owner, data)
+        for _ in range(8):
+            link.short_code = (
+                data.custom_alias or ShortCodeGenerator.generate_random_code()
+            )
+            if link.short_code.lower() not in RESERVED:
+                try:
+                    with self.db.begin_nested():
+                        self.db.add(link)
+                        self.db.flush()
+                    return link
+                except IntegrityError:
+                    if (
+                        not self.db.query(URL.id)
+                        .filter_by(short_code=link.short_code)
+                        .first()
+                    ):
+                        raise
+            if data.custom_alias:
+                raise HTTPException(409, "Alias is unavailable")
+        raise HTTPException(503, "Please try another code")
+
+    def search(self, q="", tag="", status="", start=None, end=None, sort="newest"):
+        clicks = func.coalesce(func.sum(Bucket.clicks), 0)
+        query = (
+            self.db.query(URL, clicks)
+            .outerjoin(Bucket, and_(Bucket.link == URL.id, Bucket.bot.is_(False)))
+            .filter(URL.owner == self.owner, URL.state != "deleted")
+        )
+        if q:
+            query = query.filter(
+                or_(
+                    *(
+                        col.icontains(q, autoescape=True)
+                        for col in [
+                            URL.short_code,
+                            URL.title,
+                            URL.original_url,
+                            URL.tags,
+                        ]
+                    )
+                )
+            )
+        if tag:
+            query = query.filter(
+                ("," + URL.tags + ",").contains(
+                    "," + tag.lower() + ",", autoescape=True
+                )
+            )
+        if start:
+            query = query.filter(URL.created_at >= start)
+        if end:
+            query = query.filter(URL.created_at < end)
+        expired = or_(
+            URL.is_expired.is_(True),
+            and_(URL.expires_at.is_not(None), URL.expires_at <= now()),
+        )
+        if status == "blocked":
+            query = query.filter(URL.blocked.is_(True))
+        elif status:
+            query = query.filter(URL.blocked.is_(False))
+            query = (
+                query.filter(expired)
+                if status == "expired"
+                else query.filter(~expired, URL.state == status)
+            )
+        order = {
+            "clicks": clicks.desc(),
+            "oldest": URL.created_at.asc(),
+            "newest": URL.created_at.desc(),
+        }[sort]
+        return query.group_by(URL.id).order_by(order, URL.id.desc())

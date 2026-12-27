@@ -1,0 +1,12 @@
+[
+  {
+    "code": "repo",
+    "title": "LinkIQ source code",
+    "destination_url": "https://github.com/pooyabrz/url-shortener"
+  },
+  {
+    "code": "setup",
+    "title": "Run LinkIQ locally",
+    "destination_url": "https://github.com/pooyabrz/url-shortener#run-locally"
+  }
+]

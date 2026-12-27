@@ -1,22 +1,15 @@
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
+from sqlalchemy import engine_from_config, pool
 
 from alembic import context
-
-
-from dotenv import load_dotenv
-load_dotenv()
-
-from sqlalchemy import create_engine
+from app.core.config import settings
 from app.models.url import Base
-import os
 
 target_metadata = Base.metadata
 
 config = context.config
-config.set_main_option('sqlalchemy.url', os.getenv('DATABASE_URL'))
+config.set_main_option('sqlalchemy.url', settings.DATABASE_URL.replace('%', '%%'))
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

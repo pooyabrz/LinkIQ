@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>LinkIQ · Published links</title>
+    <link rel="icon" href="./static/logo.svg" />
+    <link rel="stylesheet" href="./static/style.css" />
+    <link rel="stylesheet" href="./static/pages.css" />
+    <script type="module" src="./static/pages.js"></script>
+  </head>
+  <body>
+    <header class="top line">
+      <a class="brand" href="./"
+        ><img src="./static/logo.svg" alt="" />LinkIQ</a
+      >
+      <div class="row">
+        <button id="theme">Dark mode</button
+        ><a
+          class="btn"
+          href="https://github.com/pooyabrz/url-shortener#github-pages"
+          >Setup guide</a
+        >
+      </div>
+    </header>
+    <main class="stack">
+      <section class="line wrap">
+        <div>
+          <div class="kicker">GitHub Pages</div>
+          <h1>Link directory</h1>
+          <p>Copy a published link or download its QR code.</p>
+        </div>
+        <button class="primary" id="add" disabled>+ New link</button>
+      </section>
+      <section class="card stack" id="changes" hidden>
+        <h2>Unpublished changes</h2>
+        <p>
+          Drafts live in this tab until you reload. To publish, replace
+          <code>pages/links.json</code> in your repository with this download
+          and push to main. All published destinations are public.
+        </p>
+        <div class="row wrap">
+          <button class="primary" id="download">Download links.json</button
+          ><button id="reset">Discard changes</button>
+        </div>
+      </section>
+      <input
+        id="search"
+        type="search"
+        placeholder="Search titles, aliases or destinations"
+        aria-label="Search links"
+      />
+      <section id="list" class="list" aria-live="polite">
+        Loading links…
+      </section>
+    </main>
+    <dialog aria-labelledby="heading">
+      <form>
+        <div class="line">
+          <h2 id="heading">New link</h2>
+          <button id="close" type="button">Cancel</button>
+        </div>
+        <p>
+          Prepare a public link for the next deployment. Never include secrets
+          or private URLs.
+        </p>
+        <label>Title<input name="title" maxlength="160" required /></label>
+        <label
+          >Destination URL<input
+            name="destination_url"
+            type="url"
+            placeholder="https://example.org/guide"
+            maxlength="4096"
+            required
+        /></label>
+        <label
+          >Alias<input
+            name="code"
+            pattern="[A-Za-z0-9_\-]{3,64}"
+            placeholder="guide"
+            required
+        /></label>
+        <small id="preview"></small><span role="alert"></span>
+        <button class="primary">Save draft</button>
+      </form>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

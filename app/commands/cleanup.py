@@ -1,133 +1,74 @@
-"""Cleanup CLI commands for URL management."""
+"""Run periodically with python -m app.commands.cleanup."""
 
-import logging
-from datetime import datetime, timezone
+import argparse
+from datetime import timedelta
+
+from app.core.config import settings
 from app.core.db import SessionLocal
-from app.repositories.url_repository import URLRepository
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+from app.models.url import (
+    URL,
+    Bucket,
+    Conversion,
+    Credential,
+    Event,
+    PendingEvent,
+    Receipt,
+    Report,
+    now,
 )
-logger = logging.getLogger(__name__)
 
 
-def cleanup_expired_urls() -> dict:
-    """
-    Cleanup expired URLs from the database.
-    
-    This function:
-    1. Fetches TTL configuration from environment
-    2. Finds all URLs where: created_at + TTL < now()
-    3. Deletes expired URLs
-    4. Logs and returns results
-    
-    Returns:
-        dict: Result of cleanup operation with count and details
-    """
-    db = SessionLocal()
-    try:
-        repository = URLRepository(db)
-        
-        logger.info("Starting cleanup of expired URLs...")
-        
-        # Get expired URLs before deletion for logging
-        expired_urls = repository.get_expired()
-        expired_count = len(expired_urls)
-        
-        if expired_count > 0:
-            logger.info(f"Found {expired_count} expired URL(s) to delete")
-            
-            # Log details of expired URLs
-            for url in expired_urls:
-                logger.debug(f"  - {url.short_code}: {url.original_url} (created: {url.created_at})")
-        
-        # Delete expired URLs
-        deleted_count = repository.delete_expired()
-        
-        result = {
-            "success": True,
-            "deleted_count": deleted_count,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "message": f"Successfully deleted {deleted_count} expired URL(s)"
-        }
-        
-        logger.info(result["message"])
+def cleanup(dry_run=False, batch_size=500):
+    with SessionLocal() as db:
+        at = now()
+        expired = (
+            db.query(URL)
+            .filter(
+                URL.expires_at <= at, URL.is_expired.is_(False), URL.state != "deleted"
+            )
+            .limit(batch_size)
+            .all()
+        )
+        for link in expired:
+            link.is_expired = True
+            link.original_url = link.title = link.tags = link.description = ""
+            link.password = None
+            link.rules = []
+            link.variants = []
+            link.risk = {}
+        result = {"expired": len(expired)}
+        for model, col, days in [
+            (Credential, Credential.expires_at, 0),
+            (Receipt, Receipt.at, 1),
+            (PendingEvent, PendingEvent.at, settings.RAW_DAYS),
+            (Conversion, Conversion.at, settings.AGGREGATE_DAYS),
+            (Event, Event.at, settings.RAW_DAYS),
+            (Bucket, Bucket.hour, settings.AGGREGATE_DAYS),
+            (Report, Report.at, settings.SECURITY_DAYS),
+        ]:
+            records = (
+                db.query(model)
+                .filter(col < at - timedelta(days=days))
+                .limit(batch_size)
+                .all()
+            )
+            result[model.__tablename__] = len(records)
+            for row in records:
+                db.delete(row)
+        if not dry_run:
+            db.commit()
         return result
-    
-    except Exception as e:
-        error_message = f"Error during cleanup: {str(e)}"
-        logger.error(error_message, exc_info=True)
-        return {
-            "success": False,
-            "deleted_count": 0,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "message": error_message,
-            "error": str(e)
-        }
-    
-    finally:
-        db.close()
-
-
-def get_expired_urls_count() -> dict:
-    """
-    Get count of expired URLs without deleting them.
-    
-    Returns:
-        dict: Count and details of expired URLs
-    """
-    db = SessionLocal()
-    try:
-        repository = URLRepository(db)
-        
-        expired_urls = repository.get_expired()
-        count = len(expired_urls)
-        
-        return {
-            "success": True,
-            "expired_count": count,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "urls": [
-                {
-                    "id": url.id,
-                    "short_code": url.short_code,
-                    "created_at": url.created_at.isoformat(),
-                    "original_url": url.original_url
-                }
-                for url in expired_urls
-            ]
-        }
-    
-    except Exception as e:
-        error_message = f"Error getting expired URLs: {str(e)}"
-        logger.error(error_message, exc_info=True)
-        return {
-            "success": False,
-            "expired_count": 0,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "message": error_message,
-            "error": str(e)
-        }
-    
-    finally:
-        db.close()
 
 
 if __name__ == "__main__":
-    # This allows the script to be run directly for manual cleanup
-    import sys
-    
-    if len(sys.argv) > 1 and sys.argv[1] == "list":
-        result = get_expired_urls_count()
-    else:
-        result = cleanup_expired_urls()
-    
-    print("\n" + "="*50)
-    print("Cleanup Operation Result")
-    print("="*50)
-    for key, value in result.items():
-        if key != "urls":  # Don't print full URLs list in summary
-            print(f"{key}: {value}")
-    print("="*50 + "\n")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=500,
+        choices=range(1, 10001),
+        metavar="1..10000",
+    )
+    args = parser.parse_args()
+    print(cleanup(args.dry_run, args.batch_size))

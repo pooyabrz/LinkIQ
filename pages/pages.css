@@ -1,0 +1,51 @@
+main.stack {
+  width: min(1000px, 90%);
+  margin: clamp(24px, 6vw, 90px) auto;
+  gap: 24px;
+}
+h1 {
+  margin: 8px 0;
+}
+.item img {
+  width: 66px;
+  height: 66px;
+  border-radius: 6px;
+}
+.item .grow {
+  min-width: min(220px, 100%);
+}
+.item .grow a,
+.item .grow b {
+  overflow-wrap: anywhere;
+}
+.item .grow a {
+  display: block;
+}
+.item .row {
+  flex-wrap: wrap;
+}
+#preview {
+  overflow-wrap: anywhere;
+}
+#list:empty {
+  padding: 24px;
+}
+#list:empty:before {
+  content: "No matching links.";
+}
+@media (max-width: 560px) {
+  .top .row {
+    gap: 4px;
+  }
+  .top button,
+  .top .btn {
+    padding: 7px;
+    font-size: 12px;
+  }
+  .item .grow {
+    min-width: 60%;
+  }
+  .item .row:last-child {
+    margin: 0;
+  }
+}

@@ -1,0 +1,22 @@
+name: LinkIQ
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install . pytest httpx playwright ruff
+      - run: ruff check --select E9,F app pages tests
+      - run: python -m pytest -q
+      - run: python tests/browser.py
+      - run: python tests/pages_browser.py
+      - run: docker compose up --build -d
+      - run: curl --fail --retry 20 --retry-connrefused --retry-delay 2 http://localhost:8000/health/ready
+      - run: python tests/stack.py
+      - if: always()
+        run: docker compose down
